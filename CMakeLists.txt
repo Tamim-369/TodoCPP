@@ -24,3 +24,8 @@ target_link_libraries(todo
     PRIVATE 
     nlohmann_json::nlohmann_json
 )
+
+# Install target - THIS IS WHAT WAS MISSING!
+install(TARGETS todo
+    RUNTIME DESTINATION bin
+)
