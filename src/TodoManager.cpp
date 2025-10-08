@@ -6,12 +6,51 @@
 #include <sstream>
 #include <iomanip>
 #include <set>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <cerrno>
 
 using namespace std;
 
-// Constructor - default filename
-TodoManager::TodoManager() : filename("todos.json")
+// Helper function to get home directory
+std::string getHomeDirectory()
 {
+    const char *home = std::getenv("HOME");
+    return home ? std::string(home) : ".";
+}
+
+// Helper function to create directory
+bool createDirectory(const std::string &path)
+{
+    struct stat info;
+
+    // Check if directory exists
+    if (stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode))
+    {
+        return true; // Already exists
+    }
+
+    // Create directory
+    return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
+}
+
+// Constructor - default filename
+TodoManager::TodoManager()
+{
+    std::string homeDir = getHomeDirectory();
+    std::string configDir = homeDir + "/.todocpp";
+
+    // Create config directory if it doesn't exist
+    if (!createDirectory(configDir))
+    {
+        std::cerr << "⚠️  Warning: Could not create config directory. Using current directory.\n";
+        filename = "todos.json";
+    }
+    else
+    {
+        filename = configDir + "/todos.json";
+    }
+
     load();
 }
 
