@@ -177,8 +177,8 @@ void TodoManager::add(const string &description, const string &priority,
     todos.push_back(todo);
     save();
 
-    string priorityIcon = (priority == "HIGH") ? "(H)" : (priority == "MEDIUM") ? "(M)"
-                                                                                : "(L)";
+    string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                               : "🟡";
 
     cout << "[+] Todo added! (ID: " << todo["id"]
          << ", Priority: " << priorityIcon << " " << priority;
@@ -209,16 +209,28 @@ void TodoManager::list()
     int termWidth = getTerminalWidth();
     termWidth = max(80, min(termWidth, 120)); // Constrain width for readability
 
-    // Define column widths as percentages of terminal width
-    int idWidth = 6;                                                                                  // Fixed width for ID (e.g., "[123]")
-    int statusWidth = 6;                                                                              // For status icon
-    int priorityWidth = 6;                                                                            // For priority icon
-    int dueDateWidth = 12;                                                                            // For due date (YYYY-MM-DD or empty)
-    int tagsWidth = 15;                                                                               // For tags
-    int descWidth = termWidth - idWidth - statusWidth - priorityWidth - dueDateWidth - tagsWidth - 7; // 7 for borders and padding
+    // Define column widths dynamically based on terminal width
+    int idWidth = 10;                                                                              // Fixed for ID
+    int statusWidth = 12;                                                                          // For ✅ or ⏳
+    int priorityWidth = 10;                                                                        // For 🔴, 🟠, 🟡
+    int dueDateWidth = 13;                                                                         // For Due Date + optional (!)
+    int minDescWidth = 20;                                                                         // Minimum description width
+    int minTagsWidth = 15;                                                                         // Minimum tags width
+    int totalFixedWidth = idWidth + statusWidth + priorityWidth + dueDateWidth + minTagsWidth + 7; // Borders + padding
+    int availableWidth = termWidth - totalFixedWidth;
+    int descWidth = max(minDescWidth, availableWidth / 2);         // Allocate half of remaining space to description
+    int tagsWidth = max(minTagsWidth, availableWidth - descWidth); // Rest to tags
 
-    // Ensure description width is at least reasonable
-    descWidth = max(20, descWidth);
+    // Adjust if total exceeds terminal width
+    int totalWidth = idWidth + statusWidth + priorityWidth + descWidth + dueDateWidth + tagsWidth + 7;
+    if (totalWidth > termWidth)
+    {
+        int excess = totalWidth - termWidth;
+        if (descWidth > minDescWidth)
+            descWidth -= excess / 2;
+        if (tagsWidth > minTagsWidth)
+            tagsWidth -= excess - (excess / 2);
+    }
 
     // Print table header
     cout << "\nYour Todos:\n";
@@ -226,12 +238,12 @@ void TodoManager::list()
          << string(priorityWidth, '-') << "+" << string(descWidth, '-') << "+"
          << string(dueDateWidth, '-') << "+" << string(tagsWidth, '-') << "+\n";
 
-    cout << "| " << left << setw(idWidth - 1) << "ID" << "| "
-         << setw(statusWidth - 1) << "Status" << "| "
-         << setw(priorityWidth - 1) << "Prio" << "| "
-         << setw(descWidth - 1) << "Description" << "| "
-         << setw(dueDateWidth - 1) << "Due Date" << "| "
-         << setw(tagsWidth - 1) << "Tags" << "|\n";
+    cout << "| " << left << setw(idWidth) << "ID" << "| "
+         << setw(statusWidth) << "Status" << "| "
+         << setw(priorityWidth) << "Priority" << "| "
+         << setw(descWidth) << "Description" << "| "
+         << setw(dueDateWidth) << "Due Date" << "| "
+         << setw(tagsWidth) << "Tags" << "|\n";
 
     cout << "+" << string(idWidth, '-') << "+" << string(statusWidth, '-') << "+"
          << string(priorityWidth, '-') << "+" << string(descWidth, '-') << "+"
@@ -244,9 +256,9 @@ void TodoManager::list()
         string priority = todo.value("priority", "MEDIUM");
         string dueDate = todo.value("due_date", "");
         string description = todo["description"].get<string>();
-        string statusIcon = (status == "DONE") ? "[X]" : "[ ]";
-        string priorityIcon = (priority == "HIGH") ? "(H)" : (priority == "MEDIUM") ? "(M)"
-                                                                                    : "(L)";
+        string statusIcon = (status == "DONE") ? "✅" : "⏳";
+        string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                                   : "🟡";
 
         // Truncate description if too long
         if (description.length() > static_cast<size_t>(descWidth - 4))
@@ -282,13 +294,13 @@ void TodoManager::list()
             }
         }
 
-        // Print row
-        cout << "| " << left << setw(idWidth - 1) << ("[" + to_string(todo["id"].get<int>()) + "]")
-             << "| " << setw(statusWidth - 1) << statusIcon
-             << "| " << setw(priorityWidth - 1) << priorityIcon
-             << "| " << setw(descWidth - 1) << description
-             << "| " << setw(dueDateWidth - 1) << dueDateStr
-             << "| " << setw(tagsWidth - 1) << tagsStr << "|\n";
+        // Print row with proper alignment
+        cout << "| " << left << setw(idWidth) << ("[" + to_string(todo["id"].get<int>()) + "]")
+             << "| " << setw(statusWidth) << statusIcon
+             << "| " << setw(priorityWidth) << priorityIcon
+             << "| " << setw(descWidth) << description
+             << "| " << setw(dueDateWidth) << dueDateStr
+             << "| " << setw(tagsWidth) << tagsStr << "|\n";
     }
 
     // Print table footer
@@ -306,7 +318,7 @@ void TodoManager::complete(int id)
         {
             todo["status"] = "DONE";
             save();
-            cout << "[X] Todo #" << id << " marked as done!\n";
+            cout << "✅ Todo #" << id << " marked as done!\n";
             return;
         }
     }
@@ -340,7 +352,7 @@ void TodoManager::listByStatus(const string &status)
     {
         if (todo["status"] == status)
         {
-            string icon = (status == "DONE") ? "[X]" : "[ ]";
+            string icon = (status == "DONE") ? "✅" : "⏳";
             cout << "[" << todo["id"] << "] "
                  << icon << " "
                  << todo["description"] << "\n";
@@ -376,9 +388,9 @@ void TodoManager::search(const string &keyword)
         {
             string status = todo["status"];
             string priority = todo.value("priority", "MEDIUM");
-            string statusIcon = (status == "DONE") ? "[X]" : "[ ]";
-            string priorityIcon = (priority == "HIGH") ? "(H)" : (priority == "MEDIUM") ? "(M)"
-                                                                                        : "(L)";
+            string statusIcon = (status == "DONE") ? "✅" : "⏳";
+            string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                                       : "🟡";
 
             cout << "[" << todo["id"] << "] "
                  << statusIcon << " "
@@ -442,7 +454,7 @@ void TodoManager::stats()
     cout << "\nTodo Statistics:\n";
     cout << "=======================================\n";
     cout << "  Total tasks:        " << total << "\n";
-    cout << "  [X] Completed:      " << completed;
+    cout << "  ✅ Completed:      " << completed;
     if (total > 0)
     {
         cout << " (" << (completed * 100 / total) << "%)\n";
@@ -451,8 +463,8 @@ void TodoManager::stats()
     {
         cout << "\n";
     }
-    cout << "  [ ] In Progress:    " << inProgress << "\n";
-    cout << "  (H) High Priority:  " << highPriority << "\n";
+    cout << "  ⌛ In Progress:    " << inProgress << "\n";
+    cout << "  🔴 High Priority:  " << highPriority << "\n";
     cout << "=======================================\n";
 }
 
@@ -473,8 +485,8 @@ void TodoManager::listOverdue()
             if (!dueDate.empty() && isDateBefore(dueDate, today))
             {
                 string priority = todo.value("priority", "MEDIUM");
-                string priorityIcon = (priority == "HIGH") ? "(H)" : (priority == "MEDIUM") ? "(M)"
-                                                                                            : "(L)";
+                string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                                           : "🟡";
 
                 cout << "[" << todo["id"] << "] "
                      << priorityIcon << " "
@@ -521,8 +533,8 @@ void TodoManager::listUpcoming()
                 isDateBefore(dueDate, weekFromNow))
             {
                 string priority = todo.value("priority", "MEDIUM");
-                string priorityIcon = (priority == "HIGH") ? "(H)" : (priority == "MEDIUM") ? "(M)"
-                                                                                            : "(L)";
+                string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                                           : "🟡";
 
                 cout << "[" << todo["id"] << "] "
                      << priorityIcon << " "
@@ -555,7 +567,7 @@ void TodoManager::listByTag(const string &tag)
                 if (t == tag)
                 {
                     string status = todo["status"];
-                    string statusIcon = (status == "DONE") ? "[X]" : "[ ]";
+                    string statusIcon = (status == "DONE") ? "✅" : "⏳";
 
                     cout << "[" << todo["id"] << "] "
                          << statusIcon << " "
