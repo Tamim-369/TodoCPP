@@ -14,21 +14,22 @@ private:
 
     void load();
     void save();
+    std::string formatTodo(const json &todo, bool showId = true) const;
 
 public:
     TodoManager();
     TodoManager(const std::string &file);
-    void edit(int id, const std::string &newDescription);
-    void stats();
     void add(const std::string &description,
              const std::string &priority = "MEDIUM",
              const std::string &dueDate = "",
              const std::string &tags = "");
     void list();
+    void listByStatus(const std::string &status);
     void search(const std::string &keyword);
     void complete(int id);
     void remove(int id);
-    void listByStatus(const std::string &status);
+    void edit(int id, const std::string &newDescription);
+    void stats();
     void listOverdue();
     void listUpcoming();
     void listByTag(const std::string &tag);

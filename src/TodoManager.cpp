@@ -6,6 +6,7 @@
 #include <sstream>
 #include <iomanip>
 #include <set>
+#include <string>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <cerrno>
@@ -98,6 +99,62 @@ string getCurrentDate()
 bool isDateBefore(const string &date1, const string &date2)
 {
     return date1 < date2; // Works because format is YYYY-MM-DD
+}
+// Format todo
+string TodoManager::formatTodo(const json &todo, bool showId) const
+{
+    string line = "";
+
+    if (showId)
+    {
+        line += "[" + to_string(todo["id"].get<int>()) + "] ";
+    }
+
+    // Status & priority
+    bool isDone = (todo["status"] == "DONE");
+    string priority = todo.value("priority", "MEDIUM");
+    string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
+                                                                               : "🟡";
+
+    if (isDone)
+    {
+        line += "✅ ";
+    }
+    else
+    {
+        line += priorityIcon + " ";
+    }
+
+    line += todo["description"].get<string>();
+
+    // Due date
+    if (todo.contains("due_date"))
+    {
+        string due = todo["due_date"];
+        string today = getCurrentDate();
+        if (!isDone && isDateBefore(due, today))
+        {
+            line += " 📅" + due + " (!)";
+        }
+        else
+        {
+            line += " 📅" + due;
+        }
+    }
+
+    // Tags
+    if (todo.contains("tags") && !todo["tags"].empty())
+    {
+        line += " ";
+        for (size_t i = 0; i < todo["tags"].size(); ++i)
+        {
+            line += "#" + todo["tags"][i].get<string>();
+            if (i < todo["tags"].size() - 1)
+                line += " ";
+        }
+    }
+
+    return line;
 }
 
 // Load todos from file
@@ -201,112 +258,28 @@ void TodoManager::list()
 {
     if (todos.empty())
     {
-        cout << "No todos yet. Add one with: todo add \"your task\"\n";
+        cout << "No todos. Add one: todo add \"task\"\n";
         return;
     }
 
+    // Optional: sort (overdue/high-priority first)
+    auto sorted = todos;
     string today = getCurrentDate();
-    int termWidth = getTerminalWidth();
-    termWidth = max(80, min(termWidth, 120)); // Constrain width for readability
+    sort(sorted.begin(), sorted.end(), [&](const auto &a, const auto &b)
+         {
+        bool overdueA = (a["status"] != "DONE") && a.contains("due_date") && isDateBefore(a["due_date"], today);
+        bool overdueB = (b["status"] != "DONE") && b.contains("due_date") && isDateBefore(b["due_date"], today);
+        if (overdueA != overdueB) return overdueA > overdueB;
+        if (a.value("priority", "MEDIUM") != b.value("priority", "MEDIUM"))
+            return a.value("priority", "MEDIUM") == "HIGH";
+        return a["id"] < b["id"]; });
 
-    // Define column widths dynamically based on terminal width
-    int idWidth = 10;                                                                              // Fixed for ID
-    int statusWidth = 12;                                                                          // For ✅ or ⏳
-    int priorityWidth = 10;                                                                        // For 🔴, 🟠, 🟡
-    int dueDateWidth = 13;                                                                         // For Due Date + optional (!)
-    int minDescWidth = 20;                                                                         // Minimum description width
-    int minTagsWidth = 15;                                                                         // Minimum tags width
-    int totalFixedWidth = idWidth + statusWidth + priorityWidth + dueDateWidth + minTagsWidth + 7; // Borders + padding
-    int availableWidth = termWidth - totalFixedWidth;
-    int descWidth = max(minDescWidth, availableWidth / 2);         // Allocate half of remaining space to description
-    int tagsWidth = max(minTagsWidth, availableWidth - descWidth); // Rest to tags
-
-    // Adjust if total exceeds terminal width
-    int totalWidth = idWidth + statusWidth + priorityWidth + descWidth + dueDateWidth + tagsWidth + 7;
-    if (totalWidth > termWidth)
-    {
-        int excess = totalWidth - termWidth;
-        if (descWidth > minDescWidth)
-            descWidth -= excess / 2;
-        if (tagsWidth > minTagsWidth)
-            tagsWidth -= excess - (excess / 2);
-    }
-
-    // Print table header
     cout << "\nYour Todos:\n";
-    cout << "+" << string(idWidth, '-') << "+" << string(statusWidth, '-') << "+"
-         << string(priorityWidth, '-') << "+" << string(descWidth, '-') << "+"
-         << string(dueDateWidth, '-') << "+" << string(tagsWidth, '-') << "+\n";
-
-    cout << "| " << left << setw(idWidth) << "ID" << "| "
-         << setw(statusWidth) << "Status" << "| "
-         << setw(priorityWidth) << "Priority" << "| "
-         << setw(descWidth) << "Description" << "| "
-         << setw(dueDateWidth) << "Due Date" << "| "
-         << setw(tagsWidth) << "Tags" << "|\n";
-
-    cout << "+" << string(idWidth, '-') << "+" << string(statusWidth, '-') << "+"
-         << string(priorityWidth, '-') << "+" << string(descWidth, '-') << "+"
-         << string(dueDateWidth, '-') << "+" << string(tagsWidth, '-') << "+\n";
-
-    // Print table rows
-    for (const auto &todo : todos)
+    for (const auto &todo : sorted)
     {
-        string status = todo["status"].get<string>();
-        string priority = todo.value("priority", "MEDIUM");
-        string dueDate = todo.value("due_date", "");
-        string description = todo["description"].get<string>();
-        string statusIcon = (status == "DONE") ? "✅" : "⏳";
-        string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
-                                                                                   : "🟡";
-
-        // Truncate description if too long
-        if (description.length() > static_cast<size_t>(descWidth - 4))
-        {
-            description = description.substr(0, descWidth - 7) + "...";
-        }
-
-        // Format due date with overdue indicator
-        string dueDateStr = dueDate;
-        if (!dueDate.empty() && status != "DONE" && isDateBefore(dueDate, today))
-        {
-            dueDateStr += " (!)";
-            if (dueDateStr.length() > static_cast<size_t>(dueDateWidth - 3))
-            {
-                dueDateStr = dueDate.substr(0, dueDateWidth - 6) + "... (!)";
-            }
-        }
-
-        // Format tags
-        string tagsStr;
-        if (todo.contains("tags") && !todo["tags"].empty())
-        {
-            for (size_t i = 0; i < todo["tags"].size(); ++i)
-            {
-                tagsStr += todo["tags"][i].get<string>();
-                if (i < todo["tags"].size() - 1)
-                    tagsStr += ",";
-            }
-            // Truncate tags if too long
-            if (tagsStr.length() > static_cast<size_t>(tagsWidth - 3))
-            {
-                tagsStr = tagsStr.substr(0, tagsWidth - 6) + "...";
-            }
-        }
-
-        // Print row with proper alignment
-        cout << "| " << left << setw(idWidth) << ("[" + to_string(todo["id"].get<int>()) + "]")
-             << "| " << setw(statusWidth) << statusIcon
-             << "| " << setw(priorityWidth) << priorityIcon
-             << "| " << setw(descWidth) << description
-             << "| " << setw(dueDateWidth) << dueDateStr
-             << "| " << setw(tagsWidth) << tagsStr << "|\n";
+        cout << formatTodo(todo) << "\n";
     }
-
-    // Print table footer
-    cout << "+" << string(idWidth, '-') << "+" << string(statusWidth, '-') << "+"
-         << string(priorityWidth, '-') << "+" << string(descWidth, '-') << "+"
-         << string(dueDateWidth, '-') << "+" << string(tagsWidth, '-') << "+\n";
+    cout << "\n";
 }
 
 // Mark todo as done
@@ -344,67 +317,59 @@ void TodoManager::remove(int id)
 // List todos by status
 void TodoManager::listByStatus(const string &status)
 {
-    bool found = false;
-    cout << "\nTodos (" << status << "):\n";
-    cout << "----------------------------------------\n";
-
-    for (const auto &todo : todos)
+    vector<json> matches;
+    for (const auto &t : todos)
     {
-        if (todo["status"] == status)
-        {
-            string icon = (status == "DONE") ? "✅" : "⏳";
-            cout << "[" << todo["id"] << "] "
-                 << icon << " "
-                 << todo["description"] << "\n";
-            found = true;
-        }
+        if (t["status"] == status)
+            matches.push_back(t);
     }
 
-    if (!found)
+    if (matches.empty())
     {
-        cout << "No todos with status: " << status << "\n";
+        cout << "No todos with status: " << status << "\n\n";
+        return;
     }
-    cout << "----------------------------------------\n";
+
+    string header = (status == "DONE") ? "✅ Completed" : "⏳ In Progress";
+    cout << "\n"
+         << header << ":\n";
+    for (const auto &todo : matches)
+    {
+        cout << formatTodo(todo) << "\n";
+    }
+    cout << "\n";
 }
 
 // Search todo
 void TodoManager::search(const string &keyword)
 {
-    bool found = false;
-    cout << "\nSearch results for: \"" << keyword << "\"\n";
-    cout << "-----------------------------------------------------\n";
+    vector<json> matches;
+    string kLower = keyword;
+    transform(kLower.begin(), kLower.end(), kLower.begin(), ::tolower);
 
-    for (const auto &todo : todos)
+    for (const auto &t : todos)
     {
-        string desc = todo["description"];
-        // Convert to lowercase for case-insensitive search
-        string descLower = desc;
-        string keywordLower = keyword;
-
-        transform(descLower.begin(), descLower.end(), descLower.begin(), ::tolower);
-        transform(keywordLower.begin(), keywordLower.end(), keywordLower.begin(), ::tolower);
-
-        if (descLower.find(keywordLower) != string::npos)
+        string desc = t["description"];
+        string dLower = desc;
+        transform(dLower.begin(), dLower.end(), dLower.begin(), ::tolower);
+        if (dLower.find(kLower) != string::npos)
         {
-            string status = todo["status"];
-            string priority = todo.value("priority", "MEDIUM");
-            string statusIcon = (status == "DONE") ? "✅" : "⏳";
-            string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
-                                                                                       : "🟡";
-
-            cout << "[" << todo["id"] << "] "
-                 << statusIcon << " "
-                 << priorityIcon << " "
-                 << desc << "\n";
-            found = true;
+            matches.push_back(t);
         }
     }
 
-    if (!found)
+    if (matches.empty())
     {
-        cout << "No todos found matching: \"" << keyword << "\"\n";
+        cout << "\nNo todos found matching: \"" << keyword << "\"\n\n";
+        return;
     }
-    cout << "-----------------------------------------------------\n";
+
+    cout << "\nSearch results for: \"" << keyword << "\":\n";
+    for (const auto &todo : matches)
+    {
+        cout << formatTodo(todo) << "\n";
+    }
+    cout << "\n";
 }
 
 // Edit todo
@@ -471,119 +436,114 @@ void TodoManager::stats()
 // List overdue
 void TodoManager::listOverdue()
 {
+    vector<json> overdue;
     string today = getCurrentDate();
-    bool found = false;
-
-    cout << "\nOverdue Todos:\n";
-    cout << "-----------------------------------------------------\n";
-
-    for (const auto &todo : todos)
+    for (const auto &t : todos)
     {
-        if (todo["status"] != "DONE")
+        if (t["status"] != "DONE" && t.contains("due_date"))
         {
-            string dueDate = todo.value("due_date", "");
-            if (!dueDate.empty() && isDateBefore(dueDate, today))
+            if (isDateBefore(t["due_date"], today))
             {
-                string priority = todo.value("priority", "MEDIUM");
-                string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
-                                                                                           : "🟡";
-
-                cout << "[" << todo["id"] << "] "
-                     << priorityIcon << " "
-                     << todo["description"]
-                     << " " << dueDate << "\n";
-                found = true;
+                overdue.push_back(t);
             }
         }
     }
 
-    if (!found)
+    if (overdue.empty())
     {
-        cout << "No overdue tasks!\n";
+        cout << "\nNo overdue tasks!\n\n";
+        return;
     }
-    cout << "-----------------------------------------------------\n";
-}
 
+    cout << "\n🔴 Overdue Todos:\n";
+    for (const auto &todo : overdue)
+    {
+        cout << formatTodo(todo) << "\n";
+    }
+    cout << "\n";
+}
 // List upcoming
 void TodoManager::listUpcoming()
 {
     string today = getCurrentDate();
-    bool found = false;
-
-    cout << "\nUpcoming Todos (next 7 days):\n";
-    cout << "-----------------------------------------------------\n";
 
     // Calculate date 7 days from now
     time_t now = time(0);
     now += 7 * 24 * 60 * 60; // Add 7 days in seconds
     tm *ltm = localtime(&now);
+    if (!ltm)
+    {
+        cerr << "Error: Could not compute upcoming date.\n";
+        return;
+    }
+
     stringstream ss;
     ss << (1900 + ltm->tm_year) << "-"
        << setfill('0') << setw(2) << (1 + ltm->tm_mon) << "-"
        << setfill('0') << setw(2) << ltm->tm_mday;
     string weekFromNow = ss.str();
 
+    // Collect upcoming todos
+    vector<json> upcoming;
     for (const auto &todo : todos)
     {
         if (todo["status"] != "DONE")
         {
             string dueDate = todo.value("due_date", "");
             if (!dueDate.empty() &&
-                !isDateBefore(dueDate, today) &&
+                !isDateBefore(dueDate, today) && // not in the past
                 isDateBefore(dueDate, weekFromNow))
-            {
-                string priority = todo.value("priority", "MEDIUM");
-                string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
-                                                                                           : "🟡";
-
-                cout << "[" << todo["id"] << "] "
-                     << priorityIcon << " "
-                     << todo["description"].get<string>()
-                     << " " << dueDate << "\n";
-                found = true;
+            { // but before 7 days from now
+                upcoming.push_back(todo);
             }
         }
     }
 
-    if (!found)
+    // Output
+    cout << "\n📅 Upcoming Todos (next 7 days):\n";
+    if (upcoming.empty())
     {
-        cout << "No upcoming tasks in the next 7 days.\n";
+        cout << "No upcoming tasks in the next 7 days.\n\n";
+        return;
     }
-    cout << "-----------------------------------------------------\n";
+
+    for (const auto &todo : upcoming)
+    {
+        cout << formatTodo(todo) << "\n";
+    }
+    cout << "\n";
 }
 
 void TodoManager::listByTag(const string &tag)
 {
-    bool found = false;
-    cout << "\nTodos with tag: \"" << tag << "\"\n";
-    cout << "-----------------------------------------------------\n";
-
-    for (const auto &todo : todos)
+    vector<json> matches;
+    for (const auto &t : todos)
     {
-        if (todo.contains("tags"))
+        if (t.contains("tags"))
         {
-            for (const auto &t : todo["tags"])
+            for (const auto &t2 : t["tags"])
             {
-                if (t == tag)
+                if (t2 == tag)
                 {
-                    string status = todo["status"];
-                    string statusIcon = (status == "DONE") ? "✅" : "⏳";
-
-                    cout << "[" << todo["id"] << "] "
-                         << statusIcon << " "
-                         << todo["description"] << "\n";
-                    found = true;
+                    matches.push_back(t);
                     break;
                 }
             }
         }
     }
 
-    if (!found)
+    if (matches.empty())
     {
-        cout << "No todos found with tag: \"" << tag << "\"\n";
+        cout << "\nNo todos found with tag: \"" << tag << "\"\n\n";
+        return;
     }
-    cout << "-----------------------------------------------------\n";
+
+    cout << "\nTodos with tag: #" << tag << "\n";
+    for (const auto &todo : matches)
+    {
+        cout << formatTodo(todo) << "\n";
+    }
+    cout << "\n";
 }
 
 void TodoManager::listAllTags()
