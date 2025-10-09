@@ -103,8 +103,11 @@ todo add "Gym workout" MEDIUM 2025-10-07 "health,daily"
 todo add "Call mom" HIGH 2025-10-07 "personal,family"
 
 # Check your day
-todo list IN_PROGRESS
+todo ls IN_PROGRESS
 todo overdue
+
+# Search and look all todos
+todo list
 ```
 
 ## Output Example
