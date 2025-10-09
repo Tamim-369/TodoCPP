@@ -40,6 +40,7 @@ const string RED = isTerminalOutput() ? "\033[31m" : "";
 const string YELLOW = isTerminalOutput() ? "\033[33m" : "";
 const string GRAY = isTerminalOutput() ? "\033[90m" : "";
 const string BOLD = isTerminalOutput() ? "\033[1m" : "";
+const string CYAN = isTerminalOutput() ? "\033[36m" : "";
 
 // Helper function to create directory
 bool createDirectory(const std::string &path)
@@ -214,7 +215,7 @@ void TodoManager::save()
     ofstream file(filename);
     if (!file)
     {
-        cerr << "Error: Cannot save to file!\n";
+        cerr << RED << "Error: Cannot save to file!" << RESET << "\n";
         return;
     }
     file << todos.dump(4);
@@ -239,13 +240,11 @@ void TodoManager::add(const string &description, const string &priority,
 
     if (!tags.empty())
     {
-        // Split tags by comma
         json tagArray = json::array();
         stringstream ss(tags);
         string tag;
         while (getline(ss, tag, ','))
         {
-            // Trim whitespace
             tag.erase(0, tag.find_first_not_of(" \t"));
             tag.erase(tag.find_last_not_of(" \t") + 1);
             if (!tag.empty())
@@ -259,10 +258,15 @@ void TodoManager::add(const string &description, const string &priority,
     todos.push_back(todo);
     save();
 
+    // Terminal detection for colors
+    bool useColor = isTerminalOutput();
+    string RESET = useColor ? "\033[0m" : "";
+    string GREEN = useColor ? "\033[32m" : "";
+
     string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
                                                                                : "🟡";
 
-    cout << "[+] Todo added! (ID: " << todo["id"]
+    cout << GREEN << "[+] Todo added! (ID: " << todo["id"]
          << ", Priority: " << priorityIcon << " " << priority;
 
     if (!dueDate.empty())
@@ -275,7 +279,7 @@ void TodoManager::add(const string &description, const string &priority,
         cout << ", Tags: " << tags;
     }
 
-    cout << ")\n";
+    cout << ")" << RESET << "\n";
 }
 
 // List all todos
@@ -316,11 +320,11 @@ void TodoManager::complete(int id)
         {
             todo["status"] = "DONE";
             save();
-            cout << "✅ Todo #" << id << " marked as done!\n";
+            cout << GREEN << "✅ Todo #" << id << " marked as done!" << RESET << "\n";
             return;
         }
     }
-    cout << "[!] Error: Todo #" << id << " not found.\n";
+    cout << RED << "[!] Error: Todo #" << id << " not found." << RESET << "\n";
 }
 
 // Delete a todo
@@ -342,6 +346,7 @@ void TodoManager::remove(int id)
 // List todos by status
 void TodoManager::listByStatus(const string &status)
 {
+
     vector<json> matches;
     for (const auto &t : todos)
     {
@@ -351,11 +356,21 @@ void TodoManager::listByStatus(const string &status)
 
     if (matches.empty())
     {
-        cout << "No todos with status: " << status << "\n\n";
+        cout << "\n"
+             << GRAY << "No todos with status: " << status << RESET << "\n\n";
         return;
     }
 
-    string header = (status == "DONE") ? "✅ Completed" : "⏳ In Progress";
+    string header;
+    if (status == "DONE")
+    {
+        header = GREEN + "✅ Completed" + RESET;
+    }
+    else
+    {
+        header = YELLOW + "⏳ In Progress" + RESET;
+    }
+
     cout << "\n"
          << header << ":\n";
     for (const auto &todo : matches)
@@ -424,13 +439,13 @@ void TodoManager::edit(int id, const string &newDescription)
             string oldDesc = todo["description"];
             todo["description"] = newDescription;
             save();
-            cout << "[*] Todo #" << id << " updated!\n";
+            cout << YELLOW << "[*] Todo #" << id << " updated!" << RESET << "\n";
             cout << "   Old: " << oldDesc << "\n";
             cout << "   New: " << newDescription << "\n";
             return;
         }
     }
-    cout << "[!] Error: Todo #" << id << " not found.\n";
+    cout << RED << "[!] Error: Todo #" << id << " not found." << RESET << "\n";
 }
 
 void TodoManager::stats()
@@ -583,8 +598,10 @@ void TodoManager::listByTag(const string &tag)
 
 void TodoManager::listAllTags()
 {
+
     set<string> allTags;
 
+    // Collect all unique tags
     for (const auto &todo : todos)
     {
         if (todo.contains("tags"))
@@ -598,12 +615,15 @@ void TodoManager::listAllTags()
 
     if (allTags.empty())
     {
-        cout << "No tags found.\n";
+        cout << "\n"
+             << GRAY << "No tags found." << RESET << "\n\n";
         return;
     }
 
-    cout << "\nAll Tags:\n";
-    cout << "\n";
+    cout << "\n"
+         << BOLD << "🏷️  All Tags" << RESET << "\n";
+    cout << string(30, '-') << "\n";
+
     for (const auto &tag : allTags)
     {
         // Count todos with this tag
@@ -622,7 +642,9 @@ void TodoManager::listAllTags()
                 }
             }
         }
-        cout << "  " << tag << " (" << count << " todos)\n";
+
+        cout << "  " << CYAN << "#" << tag << RESET
+             << GRAY << " (" << count << ")" << RESET << "\n";
     }
     cout << "\n";
 }

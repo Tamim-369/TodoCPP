@@ -188,6 +188,14 @@ int main(int argc, char *argv[])
     {
         showHelp();
     }
+    else if (command == "--help")
+    {
+        showHelp();
+    }
+    else if (command == "-h")
+    {
+        showHelp();
+    }
     else
     {
         cout << "❌ Unknown command: " << command << "\n";
