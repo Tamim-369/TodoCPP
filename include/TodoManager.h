@@ -28,7 +28,10 @@ public:
     void search(const std::string &keyword);
     void complete(int id);
     void remove(int id);
-    void edit(int id, const std::string &newDescription);
+    void edit(int id, const std::string &description,
+              const std::string &priority = "MEDIUM",
+              const std::string &dueDate = "",
+              const std::string &tags = "");
     void stats();
     void listOverdue();
     void listUpcoming();

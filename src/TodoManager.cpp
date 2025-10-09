@@ -430,18 +430,71 @@ void TodoManager::search(const string &keyword)
 }
 
 // Edit todo
-void TodoManager::edit(int id, const string &newDescription)
+void TodoManager::edit(int id,
+                       const string &newDescription,
+                       const string &newPriority,
+                       const string &newDueDate,
+                       const string &newTags)
 {
     for (auto &todo : todos)
     {
         if (todo["id"] == id)
         {
-            string oldDesc = todo["description"];
-            todo["description"] = newDescription;
+            // Update description (required)
+            if (!newDescription.empty())
+            {
+                todo["description"] = newDescription;
+            }
+
+            // Update priority
+            if (!newPriority.empty())
+            {
+                if (newPriority == "HIGH" || newPriority == "MEDIUM" || newPriority == "LOW")
+                {
+                    todo["priority"] = newPriority;
+                }
+                else
+                {
+                    cout << YELLOW << "⚠️  Warning: Ignoring invalid priority '"
+                         << newPriority << "'. Use HIGH/MEDIUM/LOW." << RESET << "\n";
+                }
+            }
+
+            // Update due date
+            if (!newDueDate.empty())
+            {
+                // Optional: validate date format YYYY-MM-DD
+                todo["due_date"] = newDueDate;
+            }
+            else if (newDueDate == "")
+            {
+                // If user passes empty string explicitly, remove due_date
+                // But in CLI, we'll only set if provided
+            }
+
+            // Update tags
+            if (!newTags.empty())
+            {
+                json tagArray = json::array();
+                stringstream ss(newTags);
+                string tag;
+                while (getline(ss, tag, ','))
+                {
+                    tag.erase(0, tag.find_first_not_of(" \t"));
+                    tag.erase(tag.find_last_not_of(" \t") + 1);
+                    if (!tag.empty())
+                    {
+                        tagArray.push_back(tag);
+                    }
+                }
+                todo["tags"] = tagArray;
+            }
+
             save();
-            cout << YELLOW << "[*] Todo #" << id << " updated!" << RESET << "\n";
-            cout << "   Old: " << oldDesc << "\n";
-            cout << "   New: " << newDescription << "\n";
+
+            // Show updated todo
+            cout << GREEN << "[*] Todo #" << id << " updated!" << RESET << "\n";
+            cout << formatTodo(todo) << "\n\n";
             return;
         }
     }

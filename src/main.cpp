@@ -10,16 +10,17 @@
 #define ISATTY isatty
 #endif
 using namespace std;
+bool useColor = isatty(STDOUT_FILENO);
+const string RESET = useColor ? "\033[0m" : "";
+const string BOLD = useColor ? "\033[1m" : "";
+const string GREEN = useColor ? "\033[32m" : "";
+const string CYAN = useColor ? "\033[36m" : "";
+const string GRAY = useColor ? "\033[90m" : "";
+const string RED = useColor ? "\033[31m" : "";
 
 void showHelp()
 {
     // Detect if we're in a real terminal (for colors)
-    bool useColor = isatty(STDOUT_FILENO);
-    string RESET = useColor ? "\033[0m" : "";
-    string BOLD = useColor ? "\033[1m" : "";
-    string GREEN = useColor ? "\033[32m" : "";
-    string CYAN = useColor ? "\033[36m" : "";
-    string GRAY = useColor ? "\033[90m" : "";
 
     cout << BOLD << "📝 Todo CLI" << RESET << " — A simple, powerful task manager\n\n";
 
@@ -166,12 +167,33 @@ int main(int argc, char *argv[])
         if (argc < 4)
         {
             cout << "❌ Error: Please provide task ID and new description\n";
-            cout << "Example: todo edit 1 \"Updated task description\"\n";
+            cout << "Usage: todo edit <id> <description> [priority] [due_date] [tags]\n";
+            cout << "Example: todo edit 1 \"Fix config\" HIGH 2025-10-20 \"neovim,config\"\n";
             return 1;
         }
-        int id = stoi(argv[2]);
-        manager.edit(id, argv[3]);
+
+        try
+        {
+            int id = stoi(argv[2]);
+            if (id <= 0)
+                throw std::invalid_argument("");
+
+            string desc = argv[3];
+            string priority = (argc > 4) ? argv[4] : "";
+            string dueDate = (argc > 5) ? argv[5] : "";
+            string tags = (argc > 6) ? argv[6] : "";
+
+            manager.edit(id, desc, priority, dueDate, tags);
+        }
+        catch (const std::exception &e)
+        {
+            cerr << RED << "❌ Error: Invalid task ID. Must be a positive number.\n"
+                 << RESET;
+            cerr << "Example: todo edit 1 \"New description\" HIGH 2025-12-01 \"work,urgent\"\n";
+            return 1;
+        }
     }
+
     else if (command == "overdue")
     {
         manager.listOverdue();
