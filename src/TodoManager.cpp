@@ -433,10 +433,10 @@ void TodoManager::edit(int id, const string &newDescription)
     cout << "[!] Error: Todo #" << id << " not found.\n";
 }
 
-// Todo stats
 void TodoManager::stats()
 {
-    int total = todos.size();
+
+    int total = static_cast<int>(todos.size());
     int completed = 0;
     int inProgress = 0;
     int highPriority = 0;
@@ -444,37 +444,30 @@ void TodoManager::stats()
     for (const auto &todo : todos)
     {
         if (todo["status"] == "DONE")
-        {
             completed++;
-        }
         else
-        {
             inProgress++;
-        }
 
         if (todo.value("priority", "MEDIUM") == "HIGH")
-        {
             highPriority++;
-        }
     }
 
-    cout << "\nTodo Statistics:\n";
-    cout << "=======================================\n";
-    cout << "  Total tasks:        " << total << "\n";
-    cout << "  ✅ Completed:      " << completed;
+    int completionPercent = (total > 0) ? (completed * 100 / total) : 0;
+
+    cout << "\n"
+         << BOLD << "📊 Todo Statistics" << RESET << "\n";
+    cout << string(40, '-') << "\n";
+    cout << "  " << BOLD << "Total tasks:" << RESET << "        " << total << "\n";
+    cout << "  " << GREEN << "✅ Completed:" << RESET << "       " << completed;
     if (total > 0)
     {
-        cout << " (" << (completed * 100 / total) << "%)\n";
+        cout << " " << GRAY << "(" << completionPercent << "%)" << RESET;
     }
-    else
-    {
-        cout << "\n";
-    }
-    cout << "  ⌛ In Progress:    " << inProgress << "\n";
-    cout << "  🔴 High Priority:  " << highPriority << "\n";
-    cout << "=======================================\n";
+    cout << "\n";
+    cout << "  " << YELLOW << "⏳ In Progress:" << RESET << "    " << inProgress << "\n";
+    cout << "  " << RED << "🔴 High Priority:" << RESET << "  " << highPriority << "\n";
+    cout << "\n";
 }
-
 // List overdue
 void TodoManager::listOverdue()
 {
@@ -580,7 +573,7 @@ void TodoManager::listByTag(const string &tag)
         return;
     }
 
-    cout << "\nTodos with tag: #" << tag << "\n";
+    cout << BOLD << "\nTodos with tag: #" << RESET << tag << "\n";
     for (const auto &todo : matches)
     {
         cout << formatTodo(todo) << "\n";
