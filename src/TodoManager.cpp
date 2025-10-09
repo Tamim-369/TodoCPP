@@ -715,29 +715,50 @@ void TodoManager::listAllTags()
 
 void TodoManager::interactivePick()
 {
+    // Terminal detection for ANSI colors
+    bool useColor = isTerminalOutput();
+    string RESET = useColor ? "\033[0m" : "";
+    string BOLD = useColor ? "\033[1m" : "";
+    string GREEN = useColor ? "\033[32m" : "";
+    string YELLOW = useColor ? "\033[33m" : "";
+    string RED = useColor ? "\033[31m" : "";
+    string CYAN = useColor ? "\033[36m" : "";
+    string GRAY = useColor ? "\033[90m" : "";
+
+    // Check if fzf is available
     if (!isFzfAvailable())
     {
-        cout << RED << "❌ fzf is not installed.\n"
-             << RESET;
-        cout << "Install fzf for interactive picking:\n";
+        cout << RED << BOLD << "❌ fzf is not installed." << RESET << "\n";
+        cout << GRAY << "Install fzf to use interactive picking:\n";
         cout << "  Linux: sudo apt install fzf\n";
         cout << "  macOS: brew install fzf\n";
+        cout << "  Windows (WSL): sudo apt install fzf" << RESET << "\n\n";
         return;
     }
 
+    // Check if there are todos
     if (todos.empty())
     {
-        cout << "No todos to pick from.\n";
+        cout << YELLOW << "📭 No todos found.\n"
+             << RESET;
+        cout << "Add one with: " << CYAN << "todo add \"Your task\"" << RESET << "\n\n";
         return;
     }
 
-    // Build fzf input
+    // Header
+    cout << BOLD << CYAN << "🎯 Interactive Todo Picker" << RESET << "\n";
+    cout << GRAY << "Select a todo to edit (press ESC or Ctrl+C to cancel)" << RESET << "\n";
+    cout << string(50, '-') << "\n";
+
+    // Build input for fzf
     string input;
     for (const auto &todo : todos)
     {
         string line = "[" + to_string(todo["id"].get<int>()) + "] " + todo["description"].get<string>();
         if (todo.contains("due_date"))
+        {
             line += " 📅" + todo["due_date"].get<string>();
+        }
         if (todo.contains("tags") && !todo["tags"].empty())
         {
             line += " #";
@@ -751,12 +772,20 @@ void TodoManager::interactivePick()
         input += line + "\n";
     }
 
+    // Write to temp file
     string tempFile = "/tmp/todo_pick_" + to_string(getpid());
     ofstream tmp(tempFile);
+    if (!tmp.is_open())
+    {
+        cout << RED << "❌ Failed to create temporary file.\n"
+             << RESET;
+        return;
+    }
     tmp << input;
     tmp.close();
 
-    string cmd = "cat " + tempFile + " | fzf --height=40% --layout=reverse --border --prompt='Pick a todo to edit > '";
+    // Launch fzf
+    string cmd = "cat " + tempFile + " | fzf --height=40% --layout=reverse --border --prompt='> '";
     auto pipe = unique_ptr<FILE, decltype(&pclose)>(popen(cmd.c_str(), "r"), pclose);
 
     string selected;
@@ -766,24 +795,32 @@ void TodoManager::interactivePick()
         if (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr)
         {
             selected = string(buffer);
-            selected.erase(selected.find_last_not_of("\n\r") + 1);
+            // Trim trailing newline
+            if (!selected.empty() && selected.back() == '\n')
+                selected.pop_back();
+            if (!selected.empty() && selected.back() == '\r')
+                selected.pop_back();
         }
     }
 
+    // Clean up temp file
     ::remove(tempFile.c_str());
 
+    // Handle no selection
     if (selected.empty())
     {
-        cout << "\nNo selection made.\n";
+        cout << "\n"
+             << GRAY << "ℹ️  Operation cancelled." << RESET << "\n\n";
         return;
     }
 
-    // Parse ID
+    // Parse ID from "[123] ..."
     size_t start = selected.find('[');
     size_t end = selected.find(']');
-    if (start == string::npos || end == string::npos)
+    if (start == string::npos || end == string::npos || end <= start)
     {
-        cout << "Could not parse todo ID.\n";
+        cout << RED << "❌ Could not parse todo ID from selection.\n"
+             << RESET;
         return;
     }
 
@@ -795,7 +832,8 @@ void TodoManager::interactivePick()
     }
     catch (...)
     {
-        cout << "Invalid ID: " << idStr << "\n";
+        cout << RED << "❌ Invalid ID: " << idStr << "\n"
+             << RESET;
         return;
     }
 
@@ -812,17 +850,20 @@ void TodoManager::interactivePick()
 
     if (!target)
     {
-        cout << "Todo #" << id << " not found.\n";
+        cout << RED << "❌ Todo #" << id << " not found.\n"
+             << RESET;
         return;
     }
 
     // === EDIT MODE ===
     cout << "\n"
-         << BOLD << "✏️  Editing Todo #" << id << RESET << "\n";
-    cout << "Leave blank to keep current value.\n\n";
+         << BOLD << GREEN << "✏️  Editing Todo #" << id << RESET << "\n";
+    cout << GRAY << "Press Enter to keep current value.\n"
+         << RESET << "\n";
 
     // Description
-    cout << "Description: " << target->value("description", "") << "\n> ";
+    string curDesc = target->value("description", "");
+    cout << "Description [" << curDesc << "]: ";
     string newDesc;
     getline(cin, newDesc);
 
@@ -831,10 +872,13 @@ void TodoManager::interactivePick()
     cout << "Priority [" << curPrio << "] (HIGH/MEDIUM/LOW): ";
     string newPriority;
     getline(cin, newPriority);
-    if (!newPriority.empty() && newPriority != "HIGH" && newPriority != "MEDIUM" && newPriority != "LOW")
+    if (!newPriority.empty())
     {
-        cout << YELLOW << "⚠️  Invalid priority. Keeping: " << curPrio << RESET << "\n";
-        newPriority = "";
+        if (newPriority != "HIGH" && newPriority != "MEDIUM" && newPriority != "LOW")
+        {
+            cout << YELLOW << "⚠️  Invalid priority. Keeping: " << curPrio << RESET << "\n";
+            newPriority = "";
+        }
     }
 
     // Due date
@@ -880,16 +924,20 @@ void TodoManager::interactivePick()
         string tag;
         while (getline(ss, tag, ','))
         {
+            // Trim whitespace
             tag.erase(0, tag.find_first_not_of(" \t"));
             tag.erase(tag.find_last_not_of(" \t") + 1);
             if (!tag.empty())
+            {
                 tagArray.push_back(tag);
+            }
         }
         (*target)["tags"] = tagArray;
     }
 
+    // Save and confirm
     save();
     cout << "\n"
-         << GREEN << "✅ Todo #" << id << " updated!" << RESET << "\n";
-    cout << formatTodo(*target) << "\n";
+         << BOLD << GREEN << "✅ Todo #" << id << " updated successfully!" << RESET << "\n";
+    cout << formatTodo(*target) << "\n\n";
 }
