@@ -23,7 +23,7 @@ public:
              const std::string &priority = "MEDIUM",
              const std::string &dueDate = "",
              const std::string &tags = "");
-    void list();
+    void ls();
     void listByStatus(const std::string &status);
     void search(const std::string &keyword);
     void complete(int id);

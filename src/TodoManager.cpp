@@ -294,7 +294,7 @@ void TodoManager::add(const string &description, const string &priority,
 }
 
 // List all todos
-void TodoManager::list()
+void TodoManager::ls()
 {
     if (todos.empty())
     {
@@ -722,7 +722,6 @@ void TodoManager::interactivePick()
         cout << "Install fzf for interactive picking:\n";
         cout << "  Linux: sudo apt install fzf\n";
         cout << "  macOS: brew install fzf\n";
-        cout << "  Windows: scoop install fzf (in WSL or Git Bash)\n";
         return;
     }
 
@@ -732,15 +731,13 @@ void TodoManager::interactivePick()
         return;
     }
 
-    // Build input for fzf: one line per todo
+    // Build fzf input
     string input;
     for (const auto &todo : todos)
     {
         string line = "[" + to_string(todo["id"].get<int>()) + "] " + todo["description"].get<string>();
         if (todo.contains("due_date"))
-        {
             line += " 📅" + todo["due_date"].get<string>();
-        }
         if (todo.contains("tags") && !todo["tags"].empty())
         {
             line += " #";
@@ -754,49 +751,145 @@ void TodoManager::interactivePick()
         input += line + "\n";
     }
 
-    // Create temp file
-    string tempFile = "/tmp/todo_fzf_" + to_string(getpid());
+    string tempFile = "/tmp/todo_pick_" + to_string(getpid());
     ofstream tmp(tempFile);
     tmp << input;
     tmp.close();
 
-    // Run fzf
-    string finalCmd = "cat " + tempFile + " | fzf --height=40% --layout=reverse --border --prompt='Pick a todo > '";
-    auto pipe = std::unique_ptr<FILE, decltype(&pclose)>(
-        popen(finalCmd.c_str(), "r"), pclose);
+    string cmd = "cat " + tempFile + " | fzf --height=40% --layout=reverse --border --prompt='Pick a todo to edit > '";
+    auto pipe = unique_ptr<FILE, decltype(&pclose)>(popen(cmd.c_str(), "r"), pclose);
 
-    if (!pipe)
+    string selected;
+    if (pipe)
     {
-        ::remove(tempFile.c_str());
-        cout << "Failed to launch fzf.\n";
-        return;
-    }
-
-    char buffer[1024];
-    if (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr)
-    {
-        string selected(buffer);
-        selected.erase(selected.find_last_not_of("\n\r") + 1); // trim
-
-        // Extract ID: "[123] ..."
-        size_t start = selected.find('[');
-        size_t end = selected.find(']');
-        if (start != string::npos && end != string::npos && end > start)
+        char buffer[1024];
+        if (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr)
         {
-            string idStr = selected.substr(start + 1, end - start - 1);
-            try
-            {
-                int id = stoi(idStr);
-                cout << GREEN << "\nSelected: " << RESET << selected << "\n";
-                cout << "Todo ID: " << id << "\n";
-            }
-            catch (...)
-            {
-                cout << "Could not parse ID from selection.\n";
-            }
+            selected = string(buffer);
+            selected.erase(selected.find_last_not_of("\n\r") + 1);
         }
     }
 
-    // Cleanup
     ::remove(tempFile.c_str());
+
+    if (selected.empty())
+    {
+        cout << "\nNo selection made.\n";
+        return;
+    }
+
+    // Parse ID
+    size_t start = selected.find('[');
+    size_t end = selected.find(']');
+    if (start == string::npos || end == string::npos)
+    {
+        cout << "Could not parse todo ID.\n";
+        return;
+    }
+
+    string idStr = selected.substr(start + 1, end - start - 1);
+    int id = 0;
+    try
+    {
+        id = stoi(idStr);
+    }
+    catch (...)
+    {
+        cout << "Invalid ID: " << idStr << "\n";
+        return;
+    }
+
+    // Find the todo
+    json *target = nullptr;
+    for (auto &todo : todos)
+    {
+        if (todo["id"] == id)
+        {
+            target = &todo;
+            break;
+        }
+    }
+
+    if (!target)
+    {
+        cout << "Todo #" << id << " not found.\n";
+        return;
+    }
+
+    // === EDIT MODE ===
+    cout << "\n"
+         << BOLD << "✏️  Editing Todo #" << id << RESET << "\n";
+    cout << "Leave blank to keep current value.\n\n";
+
+    // Description
+    cout << "Description: " << target->value("description", "") << "\n> ";
+    string newDesc;
+    getline(cin, newDesc);
+
+    // Priority
+    string curPrio = target->value("priority", "MEDIUM");
+    cout << "Priority [" << curPrio << "] (HIGH/MEDIUM/LOW): ";
+    string newPriority;
+    getline(cin, newPriority);
+    if (!newPriority.empty() && newPriority != "HIGH" && newPriority != "MEDIUM" && newPriority != "LOW")
+    {
+        cout << YELLOW << "⚠️  Invalid priority. Keeping: " << curPrio << RESET << "\n";
+        newPriority = "";
+    }
+
+    // Due date
+    string curDue = target->value("due_date", "");
+    cout << "Due date [" << (curDue.empty() ? "none" : curDue) << "] (YYYY-MM-DD): ";
+    string newDue;
+    getline(cin, newDue);
+    if (!newDue.empty())
+    {
+        if (newDue.length() != 10 || newDue[4] != '-' || newDue[7] != '-')
+        {
+            cout << YELLOW << "⚠️  Invalid date format. Keeping current." << RESET << "\n";
+            newDue = "";
+        }
+    }
+
+    // Tags
+    string curTags = "";
+    if (target->contains("tags"))
+    {
+        for (size_t i = 0; i < (*target)["tags"].size(); ++i)
+        {
+            if (i > 0)
+                curTags += ",";
+            curTags += (*target)["tags"][i].get<string>();
+        }
+    }
+    cout << "Tags [" << (curTags.empty() ? "none" : curTags) << "] (comma-separated): ";
+    string newTags;
+    getline(cin, newTags);
+
+    // Apply changes
+    if (!newDesc.empty())
+        (*target)["description"] = newDesc;
+    if (!newPriority.empty())
+        (*target)["priority"] = newPriority;
+    if (!newDue.empty())
+        (*target)["due_date"] = newDue;
+    if (!newTags.empty())
+    {
+        json tagArray = json::array();
+        stringstream ss(newTags);
+        string tag;
+        while (getline(ss, tag, ','))
+        {
+            tag.erase(0, tag.find_first_not_of(" \t"));
+            tag.erase(tag.find_last_not_of(" \t") + 1);
+            if (!tag.empty())
+                tagArray.push_back(tag);
+        }
+        (*target)["tags"] = tagArray;
+    }
+
+    save();
+    cout << "\n"
+         << GREEN << "✅ Todo #" << id << " updated!" << RESET << "\n";
+    cout << formatTodo(*target) << "\n";
 }
