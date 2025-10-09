@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <cstdlib>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <cerrno>
 #ifdef _WIN32
@@ -19,12 +20,26 @@
 
 using namespace std;
 
+// Helper function to check if stdout is a terminal
+bool isTerminalOutput()
+{
+    return isatty(STDOUT_FILENO);
+}
+
 // Helper function to get home directory
 std::string getHomeDirectory()
 {
     const char *home = std::getenv("HOME");
     return home ? std::string(home) : ".";
 }
+
+// ANSI color codes (only used if isTerminalOutput())
+const string RESET = isTerminalOutput() ? "\033[0m" : "";
+const string GREEN = isTerminalOutput() ? "\033[32m" : "";
+const string RED = isTerminalOutput() ? "\033[31m" : "";
+const string YELLOW = isTerminalOutput() ? "\033[33m" : "";
+const string GRAY = isTerminalOutput() ? "\033[90m" : "";
+const string BOLD = isTerminalOutput() ? "\033[1m" : "";
 
 // Helper function to create directory
 bool createDirectory(const std::string &path)
@@ -105,53 +120,63 @@ string TodoManager::formatTodo(const json &todo, bool showId) const
 {
     string line = "";
 
+    // ─── ID ───────────────────────────────────────
     if (showId)
     {
-        line += "[" + to_string(todo["id"].get<int>()) + "] ";
+        line += BOLD + "[" + to_string(todo["id"].get<int>()) + "]" + RESET + " ";
     }
 
-    // Status & priority
+    // ─── STATUS & PRIORITY ────────────────────────
     bool isDone = (todo["status"] == "DONE");
     string priority = todo.value("priority", "MEDIUM");
-    string priorityIcon = (priority == "HIGH") ? "🔴" : (priority == "MEDIUM") ? "🟠"
-                                                                               : "🟡";
 
     if (isDone)
     {
-        line += "✅ ";
+        line += GREEN + "✅" + RESET + " ";
     }
     else
     {
-        line += priorityIcon + " ";
+        if (priority == "HIGH")
+            line += RED + "🔴" + RESET + " ";
+        else if (priority == "MEDIUM")
+            line += YELLOW + "🟠" + RESET + " ";
+        else
+            line += GRAY + "🟡" + RESET + " ";
     }
 
-    line += todo["description"].get<string>();
+    // ─── DESCRIPTION ──────────────────────────────
+    string desc = todo["description"].get<string>();
+    // Optional: truncate very long descriptions (e.g., >80 chars)
+    // if (desc.length() > 80) desc = desc.substr(0, 77) + "...";
+    line += desc;
 
-    // Due date
+    // ─── DUE DATE ─────────────────────────────────
     if (todo.contains("due_date"))
     {
         string due = todo["due_date"];
         string today = getCurrentDate();
+        string dueStr = " 📅 " + due;
+
         if (!isDone && isDateBefore(due, today))
         {
-            line += " 📅" + due + " (!)";
+            // Overdue → red and bold
+            line += " " + RED + BOLD + dueStr + " (!)" + RESET;
         }
         else
         {
-            line += " 📅" + due;
+            line += GRAY + dueStr + RESET;
         }
     }
 
-    // Tags
+    // ─── TAGS ─────────────────────────────────────
     if (todo.contains("tags") && !todo["tags"].empty())
     {
-        line += " ";
+        line += GRAY;
         for (size_t i = 0; i < todo["tags"].size(); ++i)
         {
-            line += "#" + todo["tags"][i].get<string>();
-            if (i < todo["tags"].size() - 1)
-                line += " ";
+            line += " #" + todo["tags"][i].get<string>();
         }
+        line += RESET;
     }
 
     return line;
@@ -343,6 +368,12 @@ void TodoManager::listByStatus(const string &status)
 // Search todo
 void TodoManager::search(const string &keyword)
 {
+    if (keyword.empty())
+    {
+        cout << "\n🔍 Please provide a search term.\n\n";
+        return;
+    }
+
     vector<json> matches;
     string kLower = keyword;
     transform(kLower.begin(), kLower.end(), kLower.begin(), ::tolower);
@@ -358,13 +389,24 @@ void TodoManager::search(const string &keyword)
         }
     }
 
+    // Use ANSI only if outputting to terminal
+    bool useColor = isatty(STDOUT_FILENO);
+    string RESET = useColor ? "\033[0m" : "";
+    string BOLD = useColor ? "\033[1m" : "";
+    string GRAY = useColor ? "\033[90m" : "";
+
     if (matches.empty())
     {
-        cout << "\nNo todos found matching: \"" << keyword << "\"\n\n";
+        cout << "\n"
+             << GRAY << "No todos found matching: \"" << keyword << "\"" << RESET << "\n\n";
         return;
     }
+    string divider = string(50, '-'); // UTF-8 bytes for '─'
+    cout << "\n"
+         << BOLD << "🔍 Search results for: \"" << keyword << "\"" << RESET
+         << "\n"
+         << divider << "\n";
 
-    cout << "\nSearch results for: \"" << keyword << "\":\n";
     for (const auto &todo : matches)
     {
         cout << formatTodo(todo) << "\n";
@@ -568,7 +610,7 @@ void TodoManager::listAllTags()
     }
 
     cout << "\nAll Tags:\n";
-    cout << "-----------------------------------------------------\n";
+    cout << "\n";
     for (const auto &tag : allTags)
     {
         // Count todos with this tag
@@ -589,5 +631,5 @@ void TodoManager::listAllTags()
         }
         cout << "  " << tag << " (" << count << " todos)\n";
     }
-    cout << "-----------------------------------------------------\n";
+    cout << "\n";
 }
