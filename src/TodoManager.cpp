@@ -8,6 +8,9 @@
 #include <set>
 #include <string>
 #include <cstdlib>
+#include <cstdio>
+#include <memory>
+#include <array>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <cerrno>
@@ -55,6 +58,14 @@ bool createDirectory(const std::string &path)
 
     // Create directory
     return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
+}
+
+// Helper function to check if fzf is available
+bool isFzfAvailable()
+{
+    auto pipe = std::unique_ptr<FILE, decltype(&pclose)>(
+        popen("command -v fzf", "r"), pclose);
+    return pipe != nullptr;
 }
 
 // Helper function to get terminal width
@@ -700,4 +711,92 @@ void TodoManager::listAllTags()
              << GRAY << " (" << count << ")" << RESET << "\n";
     }
     cout << "\n";
+}
+
+void TodoManager::interactivePick()
+{
+    if (!isFzfAvailable())
+    {
+        cout << RED << "❌ fzf is not installed.\n"
+             << RESET;
+        cout << "Install fzf for interactive picking:\n";
+        cout << "  Linux: sudo apt install fzf\n";
+        cout << "  macOS: brew install fzf\n";
+        cout << "  Windows: scoop install fzf (in WSL or Git Bash)\n";
+        return;
+    }
+
+    if (todos.empty())
+    {
+        cout << "No todos to pick from.\n";
+        return;
+    }
+
+    // Build input for fzf: one line per todo
+    string input;
+    for (const auto &todo : todos)
+    {
+        string line = "[" + to_string(todo["id"].get<int>()) + "] " + todo["description"].get<string>();
+        if (todo.contains("due_date"))
+        {
+            line += " 📅" + todo["due_date"].get<string>();
+        }
+        if (todo.contains("tags") && !todo["tags"].empty())
+        {
+            line += " #";
+            for (size_t i = 0; i < todo["tags"].size(); ++i)
+            {
+                if (i > 0)
+                    line += ",";
+                line += todo["tags"][i].get<string>();
+            }
+        }
+        input += line + "\n";
+    }
+
+    // Create temp file
+    string tempFile = "/tmp/todo_fzf_" + to_string(getpid());
+    ofstream tmp(tempFile);
+    tmp << input;
+    tmp.close();
+
+    // Run fzf
+    string finalCmd = "cat " + tempFile + " | fzf --height=40% --layout=reverse --border --prompt='Pick a todo > '";
+    auto pipe = std::unique_ptr<FILE, decltype(&pclose)>(
+        popen(finalCmd.c_str(), "r"), pclose);
+
+    if (!pipe)
+    {
+        ::remove(tempFile.c_str());
+        cout << "Failed to launch fzf.\n";
+        return;
+    }
+
+    char buffer[1024];
+    if (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr)
+    {
+        string selected(buffer);
+        selected.erase(selected.find_last_not_of("\n\r") + 1); // trim
+
+        // Extract ID: "[123] ..."
+        size_t start = selected.find('[');
+        size_t end = selected.find(']');
+        if (start != string::npos && end != string::npos && end > start)
+        {
+            string idStr = selected.substr(start + 1, end - start - 1);
+            try
+            {
+                int id = stoi(idStr);
+                cout << GREEN << "\nSelected: " << RESET << selected << "\n";
+                cout << "Todo ID: " << id << "\n";
+            }
+            catch (...)
+            {
+                cout << "Could not parse ID from selection.\n";
+            }
+        }
+    }
+
+    // Cleanup
+    ::remove(tempFile.c_str());
 }

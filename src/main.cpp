@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+
 #include "../include/TodoManager.h"
 #ifdef _WIN32
 #include <io.h>
@@ -162,6 +163,12 @@ int main(int argc, char *argv[])
         }
         manager.search(argv[2]);
     }
+
+    else if (command == "pick")
+    {
+        manager.interactivePick();
+    }
+
     else if (command == "edit")
     {
         if (argc < 4)

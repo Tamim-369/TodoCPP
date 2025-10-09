@@ -27,6 +27,7 @@ public:
     void listByStatus(const std::string &status);
     void search(const std::string &keyword);
     void complete(int id);
+    void interactivePick();
     void remove(int id);
     void edit(int id, const std::string &description,
               const std::string &priority = "MEDIUM",
